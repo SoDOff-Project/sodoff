@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using sodoff.Attributes;
+using sodoff.Configuration;
 using sodoff.Model;
 using sodoff.Schema;
 using sodoff.Util;
@@ -84,9 +86,11 @@ public class GroupController : Controller {
     ];
 
     private readonly DBContext ctx;
+    private readonly IOptions<ApiServerConfig> config;
 
-    public GroupController(DBContext ctx) {
+    public GroupController(DBContext ctx, IOptions<ApiServerConfig> config) {
         this.ctx = ctx;
+        this.config = config;
     }
 
     [HttpPost]
@@ -561,5 +565,24 @@ public class GroupController : Controller {
             GroupID = group.GroupID.ToString(),
             Points = group.Points
         }).ToArray();
+    }
+
+    [HttpPost]
+    [Route("GroupWebService.asmx/SetEventGroupPoint")]
+    [VikingSession]
+    public IActionResult SetEventGroupPoint(Viking viking, Guid uid, [FromForm] string secret) {
+        if (string.IsNullOrEmpty(config.Value.EventSecret) || secret != config.Value.EventSecret || viking.Uid != uid)
+            return Unauthorized();
+
+        var groupId = viking.GroupMembership?.GroupID;
+
+        if (groupId is null)
+            return NotFound();
+
+        var rows = ctx.Groups
+            .Where(g => g.Id == groupId)
+            .ExecuteUpdate(s => s.SetProperty(g => g.Points, g => g.Points + 1));
+
+        return Ok();
     }
 }
