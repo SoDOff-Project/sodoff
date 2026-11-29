@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using sodoff.Attributes;
 using sodoff.Model;
@@ -152,27 +153,21 @@ public class AuthenticationController : Controller {
     [HttpPost]
     [Produces("application/xml")]
     [Route("AuthenticationWebService.asmx/IsValidApiToken")] // used by World Of Jumpstart (FutureLand)
-    public IActionResult IsValidApiToken_V1([FromForm] Guid? apiToken) {
+    public async Task<IActionResult> IsValidApiToken_V1Async([FromForm] Guid? apiToken) {
         if (apiToken is null)
             return Ok(false);
-        User? user = ctx.Sessions.FirstOrDefault(e => e.ApiToken == apiToken)?.User;
-        Viking? viking = ctx.Sessions.FirstOrDefault(e => e.ApiToken == apiToken)?.Viking;
-        if (user is null && viking is null)
-            return Ok(false);
-        return Ok(true);
+        bool isValid = await ctx.Sessions.AnyAsync(e => e.ApiToken == apiToken && (e.User != null || e.Viking != null));
+        return Ok(isValid);
     }
 
     [HttpPost]
     [Produces("application/xml")]
     [Route("AuthenticationWebService.asmx/IsValidApiToken_V2")]
-    public IActionResult IsValidApiToken([FromForm] Guid? apiToken) {
+    public async Task<IActionResult> IsValidApiTokenAsync([FromForm] Guid? apiToken) {
         if (apiToken is null)
             return Ok(ApiTokenStatus.TokenNotFound);
-        User? user = ctx.Sessions.FirstOrDefault(e => e.ApiToken == apiToken)?.User;
-        Viking? viking = ctx.Sessions.FirstOrDefault(e => e.ApiToken == apiToken)?.Viking;
-        if (user is null && viking is null)
-            return Ok(ApiTokenStatus.TokenNotFound);
-        return Ok(ApiTokenStatus.TokenValid);
+        bool isValid = await ctx.Sessions.AnyAsync(e => e.ApiToken == apiToken && (e.User != null || e.Viking != null));
+        return Ok(isValid ? ApiTokenStatus.TokenValid : ApiTokenStatus.TokenNotFound);
     }
 
     // This is more of a "create session for viking", rather than "login child"
