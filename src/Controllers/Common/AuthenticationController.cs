@@ -38,16 +38,16 @@ public class AuthenticationController : Controller {
     [Route("v3/AuthenticationWebService.asmx/LoginParent")]
     [DecryptRequest("parentLoginData")]
     [EncryptResponse]
-    public IActionResult LoginParent([FromForm] string apiKey) {
+    public async Task<IActionResult> LoginParent([FromForm] string apiKey) {
         ParentLoginData data = XmlUtil.DeserializeXml<ParentLoginData>(Request.Form["parentLoginData"]);
 
         // Authenticate the user
         User? user = null;
         uint gameVersion = ClientVersion.GetVersion(apiKey);
         if (gameVersion <= ClientVersion.Max_OldJS) {
-            user = ctx.Users.FirstOrDefault(e => e.Email == data.UserName);
+            user = await ctx.Users.Include(e => e.Vikings).FirstOrDefaultAsync(e => e.Email == data.UserName);
         } else {
-            user = ctx.Users.FirstOrDefault(e => e.Username == data.UserName);
+            user = await ctx.Users.Include(e => e.Vikings).FirstOrDefaultAsync(e => e.Username == data.UserName);
         }
 
         if (user is null) {
@@ -71,7 +71,7 @@ public class AuthenticationController : Controller {
         };
 
         ctx.Sessions.Add(session);
-        ctx.SaveChanges();
+        await ctx.SaveChangesAsync();
 
         var childList = new List<sodoff.Schema.UserLoginInfo>();
         foreach (var viking in user.Vikings) {
@@ -97,14 +97,14 @@ public class AuthenticationController : Controller {
     [Route("v3/AuthenticationWebService.asmx/AuthenticateUser")]
     [DecryptRequest("username")]
     [DecryptRequest("password")]
-    public bool AuthenticateUser([FromForm] string apiKey) {
-        String username = Request.Form["username"];
-        String password = Request.Form["password"];
+    public async Task<bool> AuthenticateUser([FromForm] string apiKey) {
+        string username = Request.Form["username"];
+        string password = Request.Form["password"];
 
         // Authenticate the user
         User? user = (ClientVersion.GetVersion(apiKey) <= ClientVersion.Max_OldJS)
-            ? ctx.Users.FirstOrDefault(e => e.Email == username)
-            : ctx.Users.FirstOrDefault(e => e.Username == username);
+            ? await ctx.Users.AsNoTracking().FirstOrDefaultAsync(e => e.Email == username)
+            : await ctx.Users.AsNoTracking().FirstOrDefaultAsync(e => e.Username == username);
         if (user is null || new PasswordHasher<object>().VerifyHashedPassword(null, user.Password, password) != PasswordVerificationResult.Success) {
             return false;
         }
@@ -115,10 +115,13 @@ public class AuthenticationController : Controller {
     [HttpPost]
     [Produces("application/xml")]
     [Route("AuthenticationWebService.asmx/GetUserInfoByApiToken")]
-    public IActionResult GetUserInfoByApiToken([FromForm] Guid apiToken, [FromForm] string apiKey) {
-        // First check if this is a user session
-        User? user = ctx.Sessions.FirstOrDefault(e => e.ApiToken == apiToken)?.User;
-        if (user is not null) {
+    public async Task<IActionResult> GetUserInfoByApiToken([FromForm] Guid apiToken, [FromForm] string apiKey) {
+        Session? session = await ctx.Sessions
+            .AsNoTracking()
+            .Include(e => e.User)
+            .Include(e => e.Viking)
+            .FirstOrDefaultAsync(e => e.ApiToken == apiToken);
+        if (session?.User is { } user) {
             return Ok(new UserInfo {
                 UserID = user.Id.ToString(),
                 Username = user.Username,
@@ -131,10 +134,7 @@ public class AuthenticationController : Controller {
             });
         }
 
-        // Then check if this is a viking session
-        Viking? viking = ctx.Sessions.FirstOrDefault(e => e.ApiToken == apiToken)?.Viking;
-        if (viking is not null)
-        {
+        if (session?.Viking is { } viking) {
             return Ok(new UserInfo {
                 UserID = viking.Uid.ToString(),
                 Username = viking.Name,
@@ -146,14 +146,13 @@ public class AuthenticationController : Controller {
             });
         }
 
-        // Otherwise, this is a bad session, return empty UserInfo
         return Ok(new UserInfo {});
     }
 
     [HttpPost]
     [Produces("application/xml")]
     [Route("AuthenticationWebService.asmx/IsValidApiToken")] // used by World Of Jumpstart (FutureLand)
-    public async Task<IActionResult> IsValidApiToken_V1Async([FromForm] Guid? apiToken) {
+    public async Task<IActionResult> IsValidApiToken_V1([FromForm] Guid? apiToken) {
         if (apiToken is null)
             return Ok(false);
         bool isValid = await ctx.Sessions.AnyAsync(e => e.ApiToken == apiToken && (e.User != null || e.Viking != null));
@@ -163,7 +162,7 @@ public class AuthenticationController : Controller {
     [HttpPost]
     [Produces("application/xml")]
     [Route("AuthenticationWebService.asmx/IsValidApiToken_V2")]
-    public async Task<IActionResult> IsValidApiTokenAsync([FromForm] Guid? apiToken) {
+    public async Task<IActionResult> IsValidApiToken([FromForm] Guid? apiToken) {
         if (apiToken is null)
             return Ok(ApiTokenStatus.TokenNotFound);
         bool isValid = await ctx.Sessions.AnyAsync(e => e.ApiToken == apiToken && (e.User != null || e.Viking != null));
