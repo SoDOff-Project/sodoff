@@ -173,15 +173,15 @@ public class AuthenticationController : Controller {
     [Route("AuthenticationWebService.asmx/LoginChild")]
     [DecryptRequest("childUserID")]
     [EncryptResponse]
-    public IActionResult LoginChild([FromForm] Guid parentApiToken, [FromForm] string apiKey) {
-        User? user = ctx.Sessions.FirstOrDefault(e => e.ApiToken == parentApiToken)?.User;
+    public async Task<IActionResult> LoginChild([FromForm] Guid parentApiToken, [FromForm] string apiKey) {
+        User? user = (await ctx.Sessions.Include(e => e.User).AsNoTracking().FirstOrDefaultAsync(e => e.ApiToken == parentApiToken))?.User;
         if (user is null) {
             return Unauthorized();
         }
 
         // Find the viking
         string? childUserID = Request.Form["childUserID"];
-        Viking? viking = ctx.Vikings.FirstOrDefault(e => e.Uid == Guid.Parse(childUserID));
+        Viking? viking = await ctx.Vikings.Include(e => e.User).FirstOrDefaultAsync(e => e.Uid == Guid.Parse(childUserID));
         if (viking is null) {
             return Unauthorized();
         }
@@ -200,7 +200,7 @@ public class AuthenticationController : Controller {
             //   2) WoJS with old avatar and lands
 
         // Check if user is viking parent
-        if (user != viking.User) {
+        if (user.Id != viking.User.Id) {
             return Unauthorized();
         }
 
@@ -211,7 +211,7 @@ public class AuthenticationController : Controller {
             CreatedAt = DateTime.UtcNow
         };
         ctx.Sessions.Add(session);
-        ctx.SaveChanges();
+        await ctx.SaveChangesAsync();
 
         // Return back the api token
         return Ok(session.ApiToken.ToString());
@@ -220,13 +220,13 @@ public class AuthenticationController : Controller {
     [HttpPost]
     [Produces("application/xml")]
     [Route("AuthenticationWebService.asmx/DeleteAccountNotification")]
-    public IActionResult DeleteAccountNotification([FromForm] Guid apiToken) {
-        User? user = ctx.Sessions.FirstOrDefault(e => e.ApiToken == apiToken)?.User;
+    public async Task<IActionResult> DeleteAccountNotification([FromForm] Guid apiToken) {
+        User? user = (await ctx.Sessions.Include(e => e.User).FirstOrDefaultAsync(e => e.ApiToken == apiToken))?.User;
         if (user is null)
             return Ok(MembershipUserStatus.ValidationError);
 
         ctx.Users.Remove(user);
-        ctx.SaveChanges();
+        await ctx.SaveChangesAsync();
 
         return Ok(MembershipUserStatus.Success);
     }
@@ -234,10 +234,10 @@ public class AuthenticationController : Controller {
     [HttpPost]
     [Produces("application/xml")]
     [Route("Authentication/MMOAuthentication")]
-    public IActionResult MMOAuthentication([FromForm] Guid token) {
+    public async Task<IActionResult> MMOAuthentication([FromForm] Guid token) {
         AuthenticationInfo info = new();
         info.Authenticated = false;
-        var session = ctx.Sessions.FirstOrDefault(x => x.ApiToken == token);
+        var session = await ctx.Sessions.Include(e => e.Viking).ThenInclude(v => v.MMORoles).AsNoTracking().FirstOrDefaultAsync(x => x.ApiToken == token);
         if (session != null) {
             info.Authenticated = true;
             info.DisplayName = session.Viking.Name;
