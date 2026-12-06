@@ -19,53 +19,63 @@ public class VikingSession : Attribute, IAsyncActionFilter {
         public int Refs;
     }
 
+    private static readonly Func<DBContext, Guid, Task<(Guid? UserId, int? VikingId)>> GetSessionKeys =
+        EF.CompileAsyncQuery((DBContext c, Guid token) =>
+            c.Sessions
+             .Where(s => s.ApiToken == token)
+             .Select(s => new ValueTuple<Guid?, int?>(s.UserId, s.VikingId))
+             .FirstOrDefault());
+
+    private static readonly Func<DBContext, Guid, Task<Session?>> GetSessionWithEntities =
+        EF.CompileAsyncQuery((DBContext c, Guid token) =>
+            c.Sessions
+             .Include(s => s.User)
+             .Include(s => s.Viking)
+             .FirstOrDefault(s => s.ApiToken == token));
+
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next) {
-        DBContext ctx = context.HttpContext.RequestServices.GetService(typeof(DBContext)) as DBContext;
-
-        // get session from apiToken
-
         if (!context.HttpContext.Request.Form.ContainsKey(ApiToken)) {
             context.Result = new UnauthorizedObjectResult("Unauthorized") { StatusCode = 403 };
             return;
         }
+        var token = Guid.Parse(context.HttpContext.Request.Form[ApiToken].ToString());
+        DBContext ctx = context.HttpContext.RequestServices.GetService(typeof(DBContext)) as DBContext;
 
-        Session? session = ctx.Sessions.FirstOrDefault(x => x.ApiToken == Guid.Parse(context.HttpContext.Request.Form[ApiToken].ToString()));
-
-        // get viking / user id from session
-
-        string? userVikingId = null;
-        if (Mode == Modes.VIKING || (Mode == Modes.VIKING_OR_USER && session?.UserId is null) ) {
-            userVikingId = session?.VikingId?.ToString();
-        } else {
-            userVikingId = session?.UserId?.ToString();
+        if (!UseLock) {
+            var s = await GetSessionWithEntities(ctx, token);
+            if (s is null || PickId(s.UserId, s.VikingId) is null) {
+                context.Result = new UnauthorizedObjectResult("Unauthorized") { StatusCode = 403 };
+                return;
+            }
+            context.ActionArguments["user"] = s.User;
+            context.ActionArguments["viking"] = s.Viking;
+            await next();
+            return;
         }
 
-        if (userVikingId is null) {
+        var (userId, vikingId) = await GetSessionKeys(ctx, token);
+        var id = PickId(userId, vikingId);
+        if (id is null) {
             context.Result = new UnauthorizedObjectResult("Unauthorized") { StatusCode = 403 };
             return;
         }
 
-        // call next (with lock if requested)
-
-        if (UseLock) {
-            // NOTE: we can't refer to session.User / session.Viking here,
-            //       because it may cause to ignore modifications from the threads we are waiting for
-            //       we can use its only after vikingMutex.WaitOne()
-            string semKey = "SoDOffViking:" + userVikingId;
-            RefSemaphore semaphoreRef = GetSemaphore(semKey);
-            try {
-                await semaphoreRef.Sem.WaitAsync();
-                context.ActionArguments["user"] = session.User;
-                context.ActionArguments["viking"] = session.Viking;
-                await next();
-            } finally {
-                semaphoreRef.Sem.Release();
-                FreeSemaphore(semKey, semaphoreRef);
+        // NOTE: we need to reload session.User / session.Viking after waiting on the semaphore,
+        //       because the threads we are waiting on may have modified it
+        RefSemaphore semaphoreRef = GetSemaphore(id);
+        await semaphoreRef.Sem.WaitAsync();
+        try {
+            var s = await GetSessionWithEntities(ctx, token);
+            if (s is null) {
+                context.Result = new UnauthorizedObjectResult("Unauthorized") { StatusCode = 403 };
+                return;
             }
-        } else {
-            context.ActionArguments["user"] = session.User;
-            context.ActionArguments["viking"] = session.Viking;
+            context.ActionArguments["user"] = s.User;
+            context.ActionArguments["viking"] = s.Viking;
             await next();
+        } finally {
+            semaphoreRef.Sem.Release();
+            FreeSemaphore(id, semaphoreRef);
         }
     }
 
@@ -83,4 +93,9 @@ public class VikingSession : Attribute, IAsyncActionFilter {
                 semaphores.Remove(key);
         }
     }
+
+    private string? PickId(Guid? userId, int? vikingId) =>
+    (Mode == Modes.VIKING || (Mode == Modes.VIKING_OR_USER && userId is null))
+        ? vikingId?.ToString()
+        : userId?.ToString();
 }
