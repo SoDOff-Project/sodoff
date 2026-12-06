@@ -5,7 +5,7 @@ using sodoff.Model;
 
 namespace sodoff.Attributes;
 
-[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 public class VikingSession : Attribute, IAsyncActionFilter {
     public enum Modes { VIKING, USER, VIKING_OR_USER };
 
@@ -13,8 +13,11 @@ public class VikingSession : Attribute, IAsyncActionFilter {
     public Modes Mode { get; set; } = Modes.VIKING;
     public bool  UseLock = false;
 
-    private static Dictionary<string, SemaphoreSlim> semaphores = new();
-    private static SemaphoreSlim dictSemaphore = new(1, 1);
+    private static Dictionary<string, RefSemaphore> semaphores = new();
+    private sealed class RefSemaphore {
+        public readonly SemaphoreSlim Sem = new(1, 1);
+        public int Refs;
+    }
 
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next) {
         DBContext ctx = context.HttpContext.RequestServices.GetService(typeof(DBContext)) as DBContext;
@@ -49,15 +52,15 @@ public class VikingSession : Attribute, IAsyncActionFilter {
             //       because it may cause to ignore modifications from the threads we are waiting for
             //       we can use its only after vikingMutex.WaitOne()
             string semKey = "SoDOffViking:" + userVikingId;
-            SemaphoreSlim semaphore = await GetSemaphore(semKey);
+            RefSemaphore semaphoreRef = GetSemaphore(semKey);
             try {
-                await semaphore.WaitAsync();
+                await semaphoreRef.Sem.WaitAsync();
                 context.ActionArguments["user"] = session.User;
                 context.ActionArguments["viking"] = session.Viking;
                 await next();
             } finally {
-                semaphore.Release();
-                await RemoveSemaphore(semKey, semaphore);
+                semaphoreRef.Sem.Release();
+                FreeSemaphore(semKey, semaphoreRef);
             }
         } else {
             context.ActionArguments["user"] = session.User;
@@ -66,21 +69,18 @@ public class VikingSession : Attribute, IAsyncActionFilter {
         }
     }
 
-    private static async Task<SemaphoreSlim> GetSemaphore(string key) {
-        await dictSemaphore.WaitAsync();
-        if (!semaphores.TryGetValue(key, out SemaphoreSlim semaphore)) {
-            semaphore = new SemaphoreSlim(1, 1);
-            semaphores.Add(key, semaphore);
+    private static RefSemaphore GetSemaphore(string key) {
+        lock (semaphores) {
+            if (!semaphores.TryGetValue(key, out var e))
+                semaphores[key] = e = new RefSemaphore();
+            e.Refs++;
+            return e;
         }
-        dictSemaphore.Release();
-        return semaphore;
     }
-
-    private static async Task RemoveSemaphore(string key, SemaphoreSlim sem) {
-        await dictSemaphore.WaitAsync();
-        if (sem.CurrentCount == 1) {
-            semaphores.Remove(key);
+    private static void FreeSemaphore(string key, RefSemaphore e) {
+        lock (semaphores) {
+            if (--e.Refs == 0)
+                semaphores.Remove(key);
         }
-        dictSemaphore.Release();
     }
 }
