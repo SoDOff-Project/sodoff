@@ -1,12 +1,12 @@
 ﻿using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using sodoff.Attributes;
+using sodoff.Configuration;
 using sodoff.Model;
 using sodoff.Schema;
 using sodoff.Services;
 using sodoff.Util;
-using sodoff.Configuration;
 using System.Globalization;
 
 namespace sodoff.Controllers.Common;
@@ -635,11 +635,11 @@ public class ContentController : Controller {
     [Produces("application/xml")]
     [Route("ContentWebService.asmx/SetRaisedPet")] // used by World Of Jumpstart and Math Blaster
     [VikingSession]
-    public IActionResult SetRaisedPetv1(Viking viking, [FromForm] string raisedPetData) {
+    public async Task<IActionResult> SetRaisedPetv1(Viking viking, [FromForm] string raisedPetData) {
         RaisedPetData petData = XmlUtil.DeserializeXml<RaisedPetData>(raisedPetData);
 
         // Find the dragon
-        Dragon? dragon = viking.Dragons.FirstOrDefault(e => e.Id == petData.RaisedPetID);
+        Dragon? dragon = await ctx.Dragons.FirstOrDefaultAsync(e => e.Id == petData.RaisedPetID && e.VikingId == viking.Id);
         if (dragon is null) {
             return Ok(false);
         }
@@ -656,9 +656,7 @@ public class ContentController : Controller {
             };
         }
         dragon.RaisedPetData = XmlUtil.SerializeXml(petData);
-
-        ctx.Update(dragon);
-        ctx.SaveChanges();
+        await ctx.SaveChangesAsync();
 
         return Ok(true);
     }
@@ -667,11 +665,11 @@ public class ContentController : Controller {
     [Produces("application/xml")]
     [Route("V2/ContentWebService.asmx/SetRaisedPet")] // used by Magic & Mythies
     [VikingSession]
-    public IActionResult SetRaisedPetv2(Viking viking, [FromForm] string raisedPetData) {
+    public async Task<IActionResult> SetRaisedPetv2(Viking viking, [FromForm] string raisedPetData) {
         RaisedPetData petData = XmlUtil.DeserializeXml<RaisedPetData>(raisedPetData);
 
         // Find the dragon
-        Dragon? dragon = viking.Dragons.FirstOrDefault(e => e.Id == petData.RaisedPetID);
+        Dragon? dragon = await ctx.Dragons.FirstOrDefaultAsync(e => e.Id == petData.RaisedPetID && e.VikingId == viking.Id);
         if (dragon is null) {
             return Ok(new SetRaisedPetResponse {
                 RaisedPetSetResult = RaisedPetSetResult.Invalid
@@ -679,8 +677,7 @@ public class ContentController : Controller {
         }
 
         dragon.RaisedPetData = XmlUtil.SerializeXml(UpdateDragon(dragon, petData));
-        ctx.Update(dragon);
-        ctx.SaveChanges();
+        await ctx.SaveChangesAsync();
 
         return Ok(new SetRaisedPetResponse {
             RaisedPetSetResult = RaisedPetSetResult.Success
@@ -691,11 +688,11 @@ public class ContentController : Controller {
     [Produces("application/xml")]
     [Route("v3/ContentWebService.asmx/SetRaisedPet")]
     [VikingSession]
-    public IActionResult SetRaisedPet(Viking viking, [FromForm] string request, [FromForm] bool? import) {
+    public async Task<IActionResult> SetRaisedPet(Viking viking, [FromForm] string request, [FromForm] bool? import) {
          RaisedPetRequest raisedPetRequest = XmlUtil.DeserializeXml<RaisedPetRequest>(request);
 
         // Find the dragon
-        Dragon? dragon = viking.Dragons.FirstOrDefault(e => e.Id == raisedPetRequest.RaisedPetData.RaisedPetID);
+        Dragon? dragon = await ctx.Dragons.FirstOrDefaultAsync(d => d.Id == raisedPetRequest.RaisedPetData.RaisedPetID && d.VikingId == viking.Id);
         if (dragon is null) {
             return Ok(new SetRaisedPetResponse {
                 RaisedPetSetResult = RaisedPetSetResult.Invalid
@@ -703,8 +700,7 @@ public class ContentController : Controller {
         }
 
         dragon.RaisedPetData = XmlUtil.SerializeXml(UpdateDragon(dragon, raisedPetRequest.RaisedPetData, import ?? false));
-        ctx.Update(dragon);
-        ctx.SaveChanges();
+        await ctx.SaveChangesAsync();
 
         // TODO: handle CommonInventoryRequests here too
 
@@ -2311,7 +2307,7 @@ public class ContentController : Controller {
         if (import) dragonData.CreateDate = newDragonData.CreateDate;
 
         // Attributes is special - the entire list isn't re-sent, so we need to manually update each
-        if (dragonData.Attributes is null) dragonData.Attributes = new RaisedPetAttribute[] { };
+        if (dragonData.Attributes is null) dragonData.Attributes = Array.Empty<RaisedPetAttribute>();
         List<RaisedPetAttribute> attribs = dragonData.Attributes.ToList();
         if (newDragonData.Attributes is not null) {
             foreach (RaisedPetAttribute newAttribute in newDragonData.Attributes) {
