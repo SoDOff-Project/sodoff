@@ -13,7 +13,6 @@ namespace sodoff.Controllers.Common;
 public class ContentController : Controller {
 
     private readonly DBContext ctx;
-    private KeyValueService keyValueService;
     private ItemService itemService;
     private MissionStoreSingleton missionStore;
     private MissionService missionService;
@@ -28,7 +27,6 @@ public class ContentController : Controller {
     
     public ContentController(
         DBContext ctx,
-        KeyValueService keyValueService,
         ItemService itemService,
         MissionStoreSingleton missionStore,
         MissionService missionService,
@@ -41,7 +39,6 @@ public class ContentController : Controller {
         IOptions<ApiServerConfig> config
     ) {
         this.ctx = ctx;
-        this.keyValueService = keyValueService;
         this.itemService = itemService;
         this.missionStore = missionStore;
         this.missionService = missionService;
@@ -245,29 +242,6 @@ public class ContentController : Controller {
             DisplayName = viking.Name,
             StatusCode = AvatarValidationResult.Valid
         });
-    }
-
-    [HttpPost]
-    [Produces("application/xml")]
-    [Route("ContentWebService.asmx/GetKeyValuePair")]
-    [Route("ContentWebService.asmx/GetKeyValuePairByUserID")]
-    [VikingSession(Mode=VikingSession.Modes.VIKING_OR_USER, UseLock=false)]
-    public async Task<Schema.PairData?> GetKeyValuePairByUserID(User? user, Viking? viking, [FromForm] int pairId, [FromForm] string? userId) {
-        Model.PairData? pair = await keyValueService.GetPairData(user, viking, userId, pairId);
-
-        return keyValueService.ModelToSchema(pair);
-    }
-
-    [HttpPost]
-    [Produces("application/xml")]
-    [Route("ContentWebService.asmx/SetKeyValuePair")]
-    [Route("ContentWebService.asmx/SetKeyValuePairByUserID")]
-    [VikingSession(Mode=VikingSession.Modes.VIKING_OR_USER, UseLock=true)]
-    public async Task<IActionResult> SetKeyValuePairByUserID(User? user, Viking? viking, [FromForm] int pairId, [FromForm] string contentXML, [FromForm] string? userId) {
-        Schema.PairData schemaData = XmlUtil.DeserializeXml<Schema.PairData>(contentXML);
-        bool result = await keyValueService.SetPairData(user, viking, userId, pairId, schemaData);
-
-        return Ok(result);
     }
 
     [HttpPost]
