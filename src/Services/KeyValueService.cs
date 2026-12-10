@@ -1,5 +1,5 @@
-﻿using sodoff.Model;
-using sodoff.Schema;
+﻿using Microsoft.EntityFrameworkCore;
+using sodoff.Model;
 
 namespace sodoff.Services;
 public class KeyValueService {
@@ -10,15 +10,18 @@ public class KeyValueService {
         this.ctx = ctx;
     }
 
-    public Model.PairData? GetPairData(User? user, Viking? viking, string? userId, int pairId) {
-        Dragon? dragon = null;
-        return CheckOwnerAndGetPairData(ref user, ref viking, ref dragon, userId, pairId);
+    public async Task<Model.PairData?> GetPairData(User? user, Viking? viking, string? userId, int pairId) {
+        return (await CheckOwnerAndGetPairData(user, viking, userId, pairId)).Pair;
     }
 
-    public bool SetPairData(User? user, Viking? viking, string? userId, int pairId, Schema.PairData schemaData) {
+    public async Task<bool> SetPairData(User? user, Viking? viking, string? userId, int pairId, Schema.PairData schemaData) {
         // Get the pair
         Dragon? dragon = null;
-        Model.PairData? pair = CheckOwnerAndGetPairData(ref user, ref viking, ref dragon, userId, pairId);
+        var result = await CheckOwnerAndGetPairData(user, viking, userId, pairId);
+        Model.PairData? pair = result.Pair;
+        viking = result.Viking;
+        user = result.User;
+        dragon = result.Dragon;
 
         // Create the pair if it doesn't exist
         bool exists = true;
@@ -52,7 +55,7 @@ public class KeyValueService {
 
         if (!exists)
             ctx.PairData.Add(pair);
-        ctx.SaveChanges();
+        await ctx.SaveChangesAsync();
 
         return true;
     }
@@ -70,36 +73,41 @@ public class KeyValueService {
         }
 
         return new Schema.PairData { Pairs = pairs.ToArray() };
-    } 
+    }
 
-    private Model.PairData? CheckOwnerAndGetPairData(ref User? user, ref Viking? viking, ref Dragon dragon, string? userId, int pairId) {
+    private async Task<(
+        User? User,
+        Viking? Viking,
+        Dragon? Dragon,
+        Model.PairData? Pair)> CheckOwnerAndGetPairData(User? user, Viking? viking, string? userId, int pairId) {
+        Dragon? dragon = null;
         if (userId != null) {
             Guid userIdGuid = Guid.Parse(userId);
-            // find dragon
-            dragon = viking?.Dragons.FirstOrDefault(e => e.EntityId == userIdGuid);
 
-            // if not dragon then try viking -> check ID
-            if (dragon != null || viking?.Uid != userIdGuid) {
-                // if not viking and user not set, then try set user from viking
+            // viking is most likely, then user, try to find a dragon if neither matches
+            if (viking?.Uid == userIdGuid) {
+                user = null;
+            } else if ((user?.Id ?? viking?.UserId) == userIdGuid) {
                 if (user is null)
-                    user = viking?.User;
+                    user = await ctx.Users.AsNoTracking().FirstOrDefaultAsync(e => e.Id == viking!.UserId);
+                viking = null;
+            } else {
+                user = null;
+                if (viking != null)
+                    dragon = await ctx.Dragons.AsNoTracking().FirstOrDefaultAsync(e => e.VikingId == viking.Id && e.EntityId == userIdGuid);
                 viking = null;
             }
-
-            // if not dragon nor viking then try user -> check ID
-            if (viking != null || user?.Id != userIdGuid) user = null;
         }
 
         // NOTE: only one of (dragon, viking, user) can be not null here
-
         Model.PairData? pair = null;
         if (viking != null)
-            pair = viking.PairData?.FirstOrDefault(e => e.PairId == pairId);
+            pair = await ctx.PairData.Include(e => e.Pairs).FirstOrDefaultAsync(e => e.VikingId == viking.Id && e.PairId == pairId);
         else if (user != null)
-            pair = user.PairData.FirstOrDefault(e => e.PairId == pairId);
+            pair = await ctx.PairData.Include(e => e.Pairs).FirstOrDefaultAsync(e => e.UserId == user.Id && e.PairId == pairId);
         else if (dragon != null)
-            pair = dragon.PairData.FirstOrDefault(e => e.PairId == pairId);
+            pair = await ctx.PairData.Include(e => e.Pairs).FirstOrDefaultAsync(e => e.DragonId == dragon.Id && e.PairId == pairId);
 
-        return pair;
+        return (user, viking, dragon, pair);
     }
 }
