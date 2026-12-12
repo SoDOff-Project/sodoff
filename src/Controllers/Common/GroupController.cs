@@ -135,7 +135,8 @@ public class GroupController : Controller {
             Viking = viking,
             Group = group,
             UserRole = UserRole.Leader,
-            JoinDate = group.CreateDate
+            JoinDate = group.CreateDate,
+            Points = 0
         });
         group.LastActiveTime = group.CreateDate;
         ctx.SaveChanges();
@@ -223,7 +224,8 @@ public class GroupController : Controller {
                 group.Vikings.Add(new GroupMember {
                     Viking = viking,
                     Group = group,
-                    UserRole = UserRole.Member
+                    UserRole = UserRole.Member,
+                    Points = 0
                 });
                 ctx.SaveChanges();
                 return Ok(new JoinGroupResult { GroupStatus = GroupMembershipStatus.APPROVED });
@@ -274,7 +276,8 @@ public class GroupController : Controller {
             Viking = viking,
             Group = group,
             UserRole = UserRole.Member,
-            JoinDate = DateTime.UtcNow
+            JoinDate = DateTime.UtcNow,
+            Points = 0
         };
         group.Vikings.Add(joinee);
         group.LastActiveTime = joinee.JoinDate;
@@ -424,7 +427,8 @@ public class GroupController : Controller {
                 Viking = target,
                 Group = vikingRole.Group,
                 UserRole = UserRole.Member,
-                JoinDate = DateTime.UtcNow
+                JoinDate = DateTime.UtcNow,
+                Points = 0
             };
             vikingRole.Group.Vikings.Add(joinee);
             vikingRole.Group.LastActiveTime = joinee.JoinDate;
@@ -563,26 +567,32 @@ public class GroupController : Controller {
             Online = false, // There's no way to check this.
             Rank = 0,
             GroupID = group.GroupID.ToString(),
-            Points = group.Points
+            Points = v.Points
         }).ToArray();
     }
 
     [HttpPost]
     [Route("GroupWebService.asmx/SetEventGroupPoint")]
     [VikingSession]
-    public IActionResult SetEventGroupPoint(Viking viking, Guid uid, [FromForm] string secret) {
+    public async Task<IActionResult> SetEventGroupPoint(Viking viking, Guid uid, [FromForm] string secret) {
         if (string.IsNullOrEmpty(config.Value.EventSecret) || secret != config.Value.EventSecret || viking.Uid != uid)
             return Unauthorized();
 
-        var groupId = viking.GroupMembership?.GroupID;
+        await using var tx = await ctx.Database.BeginTransactionAsync();
+        var groupMembership = await ctx.GroupMembers.AsNoTracking().FirstOrDefaultAsync(e => e.VikingID == viking.Id);
 
-        if (groupId is null)
+        if (groupMembership is null)
             return NotFound();
 
-        var rows = ctx.Groups
-            .Where(g => g.Id == groupId)
-            .ExecuteUpdate(s => s.SetProperty(g => g.Points, g => g.Points + 1));
+        await ctx.GroupMembers
+            .Where(g => g.VikingID == viking.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.Points, g => g.Points + 1));
 
+        await ctx.Groups
+            .Where(g => g.Id == groupMembership.GroupID)
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.Points, g => g.Points + 1));
+
+        await tx.CommitAsync();
         return Ok();
     }
 }

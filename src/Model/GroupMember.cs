@@ -10,7 +10,7 @@ public class GroupMember {
     public int GroupID { get; set; }
     public UserRole UserRole { get; set; }
     public DateTime JoinDate { get; set; }
-
+    public int Points { get; set; }
     public virtual Viking Viking { get; set; } = null!;
     public virtual Group Group { get; set; } = null!;
 }
