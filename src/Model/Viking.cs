@@ -55,6 +55,8 @@ public class Viking {
     [JsonIgnore]
     public virtual ICollection<Buddy> Buddies { get; set; } = null!;
     [JsonIgnore]
+    public virtual ICollection<Message> MessageBoard { get; set; } = null!;
+    [JsonIgnore]
     public virtual ICollection<UserMessage> UserMessages { get; set; } = null!;
 
     public DateTime? CreationDate { get; set; }

@@ -37,6 +37,7 @@ public class DBContext : DbContext {
     public DbSet<UserMissionData> UserMissionData { get; set; } = null!;
     public DbSet<UserBadgeCompleteData> UserBadgesCompleted { get; set; } = null!;
     public DbSet<Buddy> Buddies { get; set; } = null!;
+    public DbSet<Message> Messages { get; set; } = null!;
     public DbSet<UserMessage> UserMessages { get; set; } = null!;
 
     private readonly IOptions<ApiServerConfig> config;
@@ -357,6 +358,16 @@ public class DBContext : DbContext {
             .OnDelete(DeleteBehavior.Cascade);
 
         // messages
+        builder.Entity<Message>().HasOne(m => m.Viking)
+            .WithMany(v => v.MessageBoard)
+            .HasForeignKey(m => m.VikingId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Entity<Message>().HasOne(m => m.FromViking)
+            .WithMany()
+            .HasForeignKey(m => m.FromVikingId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         builder.Entity<UserMessage>().HasOne(m => m.Viking)
             .WithMany(v => v.UserMessages)
             .HasForeignKey(m => m.VikingId)
