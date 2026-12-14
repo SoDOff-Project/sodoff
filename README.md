@@ -81,12 +81,15 @@ Almost everything:
 - minigames
 - clans
 - MMO (using sodoff-mmo)
-
-### What doesn't work
-
 - play as Guest
 - friends
 - in-game messaging system (Terrible Mail)
+
+### What doesn't work
+
+- friends online status and joining friends
+- gifts and other server side messages (SendMessage)
+- reporting players
 
 
 ### Methods
@@ -94,8 +97,12 @@ Almost everything:
 #### Fully implemented
 - AcceptMission
 - AddBattleItems
+- AddBuddy
+- AddBuddyByFriendCode
+- ApproveBuddy
 - AssignRole
 - AuthenticateUser
+- BlockBuddy
 - CreateGroup
 - CreatePet
 - DeleteAccountNotification
@@ -109,6 +116,7 @@ Almost everything:
 - GetCommonInventory (V2)
 - GetDefaultNameSuggestion
 - GetDetailedChildList
+- GetFriendCode
 - GetGameData
 - GetGameDataByUser
 - GetGroups
@@ -129,6 +137,7 @@ Almost everything:
 - GetUserActiveMissionState
 - GetUserCompletedMissionState
 - GetUserInfoByApiToken
+- GetUserMessageQueue
 - GetUserMissionState
 - GetUserProfile
 - GetUserProfileByUserID
@@ -138,13 +147,19 @@ Almost everything:
 - JoinGroup (V1 & V2) (User-given message for join request disabled, at least for now)
 - LeaveGroup
 - LoginChild
+- LoginGuest
 - LoginParent
+- PostMessageReplyWithRMF
+- PostNewMessageToBoardWithRMF
 - PurchaseItems (V1)
 - PurchaseItems (V2)
 - RedeemMysteryBoxItems
 - RegisterChild
 - RegisterParent
+- RemoveBuddy
+- RemoveMessageFromBoard
 - RerollUserItem
+- SaveMessage
 - SetAchievementAndGetReward
 - SetAchievementByEntityIDs
 - SetAvatar
@@ -158,6 +173,7 @@ Almost everything:
 - SetRaisedPet
 - SetSelectedPet
 - SetUserRoomItemPositions
+- UpdateBestBuddy
 - UseInventory
 
 #### Implemented enough (probably)
@@ -175,7 +191,9 @@ Almost everything:
 #### Partially implemented
 - ApplyPayout (doesn't calculate rewards properly)
 - ApplyRewards
-- GetGameDataByGame (friend tab displays all players - friend filter is not yet implemented because friend lists are not implemented)
+- GetBuddyList (online status is always false)
+- GetCombinedListMessage (returns message board and message queue, without challenges and announcements)
+- GetGameDataByGame (friend tab displays all players - friend filter is not yet implemented)
 - GetGameDataByGameForDateRange (friend tab displays all players)
 - GetTopAchievementPointUsers (ignores type [all, buddy, hall of fame, ...] and mode [overall, monthly, weekly] properties)
 - GetUserAchievements (used by Magic & Mythies)
@@ -192,11 +210,8 @@ Almost everything:
 - GetAllRewardTypeMultiplier (returns a static XML)
 - GetAnnouncementsByUser (returns no announcements, but that might be sufficient)
 - GetAverageRatingForRoom (return max rating)
-- GetBuddyList (returns an emtpy array)
 - GetProfileTagAll (returns an empty array - used by Magic & Mythies)
 - GetRankAttributeData (returns a static XML)
 - GetUserActivityByUserID (returns an empty array)
 - GetUserGameCurrency (return 65536 gems and 65536 coins)
-- GetUserMessageQueue (returns an emtpy array)
-- SaveMessage (doesn't do anything and returns false)
 - SendMessage (doesn't do anything and returns false)
