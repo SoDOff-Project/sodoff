@@ -51,8 +51,10 @@ public class ProfileController : Controller {
     [HttpPost]
     [Produces("application/xml")]
     [Route("ProfileWebService.asmx/GetDetailedChildList")]
-    [VikingSession(Mode=VikingSession.Modes.USER, ApiToken="parentApiToken", UseLock=false)]
-    public Schema.UserProfileDataList? GetDetailedChildList(User user, [FromForm] string apiKey) {
+    [VikingSession(Mode=VikingSession.Modes.VIKING_OR_USER, ApiToken="parentApiToken", UseLock=false)]
+    public Schema.UserProfileDataList? GetDetailedChildList(User? user, Viking? viking, [FromForm] string apiKey) {
+        // guest client uses viking token also as parent token
+        user ??= viking?.User;
         if (user.Vikings.Count <= 0)
             return null;
 

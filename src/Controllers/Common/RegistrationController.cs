@@ -10,6 +10,9 @@ namespace sodoff.Controllers.Common;
 
 public class RegistrationController : Controller {
 
+    // guest accounts are normal users with this username prefix
+    private const string GuestUsernamePrefix = "guest-";
+
     private readonly DBContext ctx;
     private ItemService itemService;
     private MissionService missionService;
@@ -69,12 +72,26 @@ public class RegistrationController : Controller {
                 return Ok(new RegistrationResult { Status = MembershipUserStatus.DuplicateEmail });
             }
         }
-        if (ctx.Users.Count(e => e.Username== u.Username) > 0) {
+        if (ctx.Users.Count(e => e.Username== u.Username) > 0 || u.Username.StartsWith(GuestUsernamePrefix)) {
             return Ok(new RegistrationResult { Status = MembershipUserStatus.DuplicateUserName });
         }
 
         ctx.Users.Add(u);
         ctx.SaveChanges();
+
+        // registration from guest account, move guest vikings to new account
+        ChildRegistrationData? guestData = data.ChildList.FirstOrDefault(e => e.IsGuest == true);
+        if (guestData != null && !String.IsNullOrEmpty(guestData.GuestUserName)) {
+            string guestUsername = GetGuestUsername(guestData.GuestUserName);
+            User? guest = ctx.Users.FirstOrDefault(e => e.Username == guestUsername);
+            if (guest != null) {
+                foreach (Viking viking in guest.Vikings.ToList()) {
+                    viking.User = u;
+                }
+                ctx.Users.Remove(guest);
+                ctx.SaveChanges();
+            }
+        }
 
         if (gameVersion <= ClientVersion.Max_OldJS) {
             CreateViking(u, data.ChildList[0], gameVersion);
@@ -96,6 +113,64 @@ public class RegistrationController : Controller {
         };
 
         return Ok(response);
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("v3/AuthenticationWebService.asmx/LoginGuest")]
+    [DecryptRequest("guestLoginData")]
+    [EncryptResponse]
+    public IActionResult LoginGuest([FromForm] string apiKey) {
+        GuestLoginData data = XmlUtil.DeserializeXml<GuestLoginData>(Request.Form["guestLoginData"]);
+        if (String.IsNullOrEmpty(data.UserName)) {
+            return Ok(new ParentLoginInfo { Status = MembershipUserStatus.InvalidGuestChildUserName });
+        }
+
+        string username = GetGuestUsername(data.UserName);
+        User? user = ctx.Users.FirstOrDefault(e => e.Username == username);
+        if (user is null) {
+            user = new User {
+                Id = Guid.NewGuid(),
+                Username = username,
+                Email = "",
+                // random password, guest can't login by password
+                Password = new PasswordHasher<object>().HashPassword(null, Guid.NewGuid().ToString())
+            };
+            ctx.Users.Add(user);
+            ctx.SaveChanges();
+        }
+
+        // client expects guest to always have viking
+        Viking? viking = ctx.Vikings.FirstOrDefault(e => e.UserId == user.Id);
+        if (viking is null) {
+            string name;
+            do {
+                name = "Guest" + Random.Shared.Next(10000, 100000);
+            } while (ctx.Vikings.Count(e => e.Name == name) > 0);
+
+            viking = CreateViking(user, new ChildRegistrationData { ChildName = name }, ClientVersion.GetVersion(apiKey));
+        }
+
+        // client uses this token directly as viking token (and also as parent token)
+        Session session = new Session {
+            Viking = viking,
+            ApiToken = Guid.NewGuid(),
+            CreatedAt = DateTime.UtcNow
+        };
+        ctx.Sessions.Add(session);
+        ctx.SaveChanges();
+
+        return Ok(new ParentLoginInfo {
+            UserName = viking.Name,
+            ApiToken = session.ApiToken.ToString(),
+            UserID = user.Id.ToString(),
+            Status = MembershipUserStatus.Success,
+            SendActivationReminder = false,
+            UnAuthorized = false,
+            ChildList = new sodoff.Schema.UserLoginInfo[] {
+                new sodoff.Schema.UserLoginInfo { UserName = viking.Name, UserID = viking.Uid.ToString() }
+            }
+        });
     }
 
     [HttpPost]
@@ -156,6 +231,11 @@ public class RegistrationController : Controller {
         Viking v = CreateViking(user, data, ClientVersion.GetVersion(apiKey));
 
         return Ok(MembershipUserStatus.Success);
+    }
+
+    private string GetGuestUsername(string guestUserName) {
+        // client sends device id as guest user name, so don't store it directly
+        return GuestUsernamePrefix + Md5.GetMd5Hash(guestUserName);
     }
 
     private Viking CreateViking(User user, ChildRegistrationData data, uint gameVersion) {
