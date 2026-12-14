@@ -36,6 +36,8 @@ public class DBContext : DbContext {
     public DbSet<RatingRank> RatingRanks { get; set; } = null!;
     public DbSet<UserMissionData> UserMissionData { get; set; } = null!;
     public DbSet<UserBadgeCompleteData> UserBadgesCompleted { get; set; } = null!;
+    public DbSet<Buddy> Buddies { get; set; } = null!;
+    public DbSet<UserMessage> UserMessages { get; set; } = null!;
 
     private readonly IOptions<ApiServerConfig> config;
 
@@ -342,5 +344,27 @@ public class DBContext : DbContext {
         builder.Entity<UserBadgeCompleteData>().HasOne(r => r.Viking)
             .WithMany(v => v.UserBadgesCompleted)
             .HasForeignKey(r => r.VikingId);
+
+        // buddies
+        builder.Entity<Buddy>().HasOne(b => b.Viking)
+            .WithMany(v => v.Buddies)
+            .HasForeignKey(b => b.VikingId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Entity<Buddy>().HasOne(b => b.BuddyViking)
+            .WithMany()
+            .HasForeignKey(b => b.BuddyVikingId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // messages
+        builder.Entity<UserMessage>().HasOne(m => m.Viking)
+            .WithMany(v => v.UserMessages)
+            .HasForeignKey(m => m.VikingId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Entity<UserMessage>().HasOne(m => m.FromViking)
+            .WithMany()
+            .HasForeignKey(m => m.FromVikingId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }
