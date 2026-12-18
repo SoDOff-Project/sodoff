@@ -316,6 +316,8 @@ public class GroupController : Controller {
         uint gameId = ClientVersion.GetGameID(apiKey);
         GetGroupsRequest request = XmlUtil.DeserializeXml<GetGroupsRequest>(getGroupsRequest);
 
+        if (request.ForUserID is not null && !Guid.TryParse(request.ForUserID, out _))
+            return Ok();
         IQueryable<Model.Group> groupsQuery = ctx.Groups.Where(g => g.GameID == gameId);
         if (request.ForUserID != null) {
             Viking? target = ctx.Vikings.FirstOrDefault(v => Guid.Parse(request.ForUserID) == v.Uid);
