@@ -15,12 +15,14 @@ public class ProfileController : Controller {
     private readonly DBContext ctx;
     private AchievementService achievementService;
     private ProfileService profileService;
+    private BuddyService buddyService;
     private readonly IOptions<ApiServerConfig> config;
 
-    public ProfileController(DBContext ctx, AchievementService achievementService, ProfileService profileService, IOptions<ApiServerConfig> config) {
+    public ProfileController(DBContext ctx, AchievementService achievementService, ProfileService profileService, BuddyService buddyService, IOptions<ApiServerConfig> config) {
         this.ctx = ctx;
         this.achievementService = achievementService;
         this.profileService = profileService;
+        this.buddyService = buddyService;
         this.config = config;
     }
 
@@ -51,8 +53,10 @@ public class ProfileController : Controller {
     [HttpPost]
     [Produces("application/xml")]
     [Route("ProfileWebService.asmx/GetDetailedChildList")]
-    [VikingSession(Mode=VikingSession.Modes.USER, ApiToken="parentApiToken", UseLock=false)]
-    public Schema.UserProfileDataList? GetDetailedChildList(User user, [FromForm] string apiKey) {
+    [VikingSession(Mode=VikingSession.Modes.VIKING_OR_USER, ApiToken="parentApiToken", UseLock=false)]
+    public Schema.UserProfileDataList? GetDetailedChildList(User? user, Viking? viking, [FromForm] string apiKey) {
+        // guest client uses viking token also as parent token
+        user ??= viking?.User;
         if (user.Vikings.Count <= 0)
             return null;
 
@@ -181,7 +185,7 @@ public class ProfileController : Controller {
             GameCurrency = currency.GameCurrency,
             CashCurrency = currency.CashCurrency,
             ActivityCount = 0,
-            BuddyCount = 0,
+            BuddyCount = buddyService.GetBuddyCount(viking),
             UserGradeData = new UserGrade { UserGradeID = 0 },
             UserProfileTag = new UserProfileTag()  {
                 CreateDate = new DateTime(DateTime.Now.Ticks),

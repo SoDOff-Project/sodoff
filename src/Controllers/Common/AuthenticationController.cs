@@ -174,7 +174,9 @@ public class AuthenticationController : Controller {
     [DecryptRequest("childUserID")]
     [EncryptResponse]
     public async Task<IActionResult> LoginChild([FromForm] Guid parentApiToken, [FromForm] string apiKey) {
-        User? user = (await ctx.Sessions.Include(e => e.User).AsNoTracking().FirstOrDefaultAsync(e => e.ApiToken == parentApiToken))?.User;
+        Session? parentSession = await ctx.Sessions.Include(e => e.User).Include(e => e.Viking).ThenInclude(v => v.User).AsNoTracking().FirstOrDefaultAsync(e => e.ApiToken == parentApiToken);
+        // guest client uses viking token also as parent token
+        User? user = parentSession?.User ?? parentSession?.Viking?.User;
         if (user is null) {
             return Unauthorized();
         }

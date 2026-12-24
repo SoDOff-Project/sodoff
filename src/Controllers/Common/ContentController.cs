@@ -22,6 +22,7 @@ public class ContentController : Controller {
     private GameDataService gameDataService;
     private XmlDataService xmlDataService;
     private NeighborhoodService neighborhoodService;
+    private BuddyService buddyService;
     private Random random = new Random();
     private readonly IOptions<ApiServerConfig> config;
     
@@ -36,6 +37,7 @@ public class ContentController : Controller {
         GameDataService gameDataService,
         XmlDataService xmlDataService,
         NeighborhoodService neighborhoodService,
+        BuddyService buddyService,
         IOptions<ApiServerConfig> config
     ) {
         this.ctx = ctx;
@@ -48,6 +50,7 @@ public class ContentController : Controller {
         this.gameDataService = gameDataService;
         this.xmlDataService = xmlDataService;
         this.neighborhoodService = neighborhoodService;
+        this.buddyService = buddyService;
         this.config = config;
     }
 
@@ -1153,9 +1156,73 @@ public class ContentController : Controller {
     [HttpPost]
     [Produces("application/xml")]
     [Route("ContentWebService.asmx/GetBuddyList")]
-    public IActionResult GetBuddyList() {
-        // TODO: this is a placeholder
-        return Ok(new BuddyList { Buddy = new Buddy[0] });
+    [VikingSession]
+    public IActionResult GetBuddyList(Viking viking) {
+        return Ok(new BuddyList { Buddy = buddyService.GetBuddyList(viking) });
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("ContentWebService.asmx/GetFriendCode")]
+    [VikingSession]
+    public IActionResult GetFriendCode(Viking viking) {
+        return Ok(buddyService.GetFriendCode(viking));
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("ContentWebService.asmx/AddBuddy")]
+    [VikingSession(UseLock = true)]
+    public IActionResult AddBuddy(Viking viking, [FromForm] Guid buddyUserID) {
+        Viking? buddy = ctx.Vikings.FirstOrDefault(e => e.Uid == buddyUserID);
+        return Ok(buddyService.AddBuddy(viking, buddy));
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("ContentWebService.asmx/AddBuddyByFriendCode")]
+    [VikingSession(UseLock = true)]
+    public IActionResult AddBuddyByFriendCode(Viking viking, [FromForm] string friendCode) {
+        Viking? buddy = buddyService.GetVikingByFriendCode(friendCode);
+        if (buddy is null)
+            return Ok(new BuddyActionResult { Result = BuddyActionResultType.InvalidFriendCode });
+        return Ok(buddyService.AddBuddy(viking, buddy));
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("ContentWebService.asmx/ApproveBuddy")]
+    [VikingSession(UseLock = true)]
+    public IActionResult ApproveBuddy(Viking viking, [FromForm] Guid buddyUserID) {
+        Viking? buddy = ctx.Vikings.FirstOrDefault(e => e.Uid == buddyUserID);
+        return Ok(buddyService.ApproveBuddy(viking, buddy));
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("ContentWebService.asmx/RemoveBuddy")]
+    [VikingSession(UseLock = true)]
+    public IActionResult RemoveBuddy(Viking viking, [FromForm] Guid buddyUserID) {
+        Viking? buddy = ctx.Vikings.FirstOrDefault(e => e.Uid == buddyUserID);
+        return Ok(buddyService.RemoveBuddy(viking, buddy));
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("ContentWebService.asmx/BlockBuddy")]
+    [VikingSession(UseLock = true)]
+    public IActionResult BlockBuddy(Viking viking, [FromForm] Guid buddyUserID) {
+        Viking? buddy = ctx.Vikings.FirstOrDefault(e => e.Uid == buddyUserID);
+        return Ok(buddyService.BlockBuddy(viking, buddy));
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("ContentWebService.asmx/UpdateBestBuddy")]
+    [VikingSession]
+    public IActionResult UpdateBestBuddy(Viking viking, [FromForm] Guid buddyUserID, [FromForm] bool bestBuddy) {
+        Viking? buddy = ctx.Vikings.FirstOrDefault(e => e.Uid == buddyUserID);
+        return Ok(buddyService.UpdateBestBuddy(viking, buddy, bestBuddy));
     }
 
     [HttpPost]

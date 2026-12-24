@@ -52,6 +52,12 @@ public class Viking {
     public virtual Dragon? SelectedDragon { get; set; }
     public virtual ICollection<UserMissionData> UserMissions { get; set; } = null!;
     public virtual ICollection<UserBadgeCompleteData> UserBadgesCompleted { get; set; } = null!;
+    [JsonIgnore]
+    public virtual ICollection<Buddy> Buddies { get; set; } = null!;
+    [JsonIgnore]
+    public virtual ICollection<Message> MessageBoard { get; set; } = null!;
+    [JsonIgnore]
+    public virtual ICollection<UserMessage> UserMessages { get; set; } = null!;
 
     public DateTime? CreationDate { get; set; }
     public DateTime? BirthDate { get; set; }
