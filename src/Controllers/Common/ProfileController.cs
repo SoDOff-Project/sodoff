@@ -113,6 +113,25 @@ public class ProfileController : Controller {
             }
         }
 
+        // The 3.31 client reloads AvatarInfo.AvatarData for remote racers.
+        // Without its nested _Group, that reload discards the clan on the
+        // avatar instance even though CLU and the profile Groups remain set.
+        GroupMember? groupRole = viking.GroupMembership;
+        Model.Group? group = groupRole?.Group;
+        if (avatarData != null && ClientVersion.GetVersion(apiKey) == 0xa3a31a0a) {
+            avatarData.SetProfileGroup(group == null ? null : new Schema.Group {
+                GroupID = group.GroupID.ToString(),
+                Name = group.Name,
+                Description = group.Description,
+                Logo = group.Logo,
+                Color = group.Color,
+                Type = group.Type,
+                Points = group.Points,
+                MemberLimit = group.MaxMemberLimit,
+                CreateDate = group.CreateDate
+            });
+        }
+
         // Build the AvatarDisplayData
         AvatarDisplayData avatar = new AvatarDisplayData {
             AvatarData = avatarData,
@@ -153,7 +172,6 @@ public class ProfileController : Controller {
 
         UserGameCurrency currency = achievementService.GetUserCurrency(viking);
         
-        GroupMember? groupRole = viking.GroupMembership;
         return new UserProfileData {
             ID = viking.Uid.ToString(),
             AvatarInfo = avatar,
