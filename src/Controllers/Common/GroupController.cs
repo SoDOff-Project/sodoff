@@ -6,6 +6,7 @@ using sodoff.Configuration;
 using sodoff.Model;
 using sodoff.Schema;
 using sodoff.Util;
+using System.Text.RegularExpressions;
 using GroupMember = sodoff.Model.GroupMember;
 
 namespace sodoff.Controllers.Common;
@@ -303,6 +304,12 @@ public class GroupController : Controller {
 
         if (targetRole == null)
             return Ok(new LeaveGroupResult { Success = false, Status = LeaveGroupStatus.UserNotAMemberOfTheGroup });
+        ctx.Groups.Where(g => g.Id == targetRole.GroupID)
+            .ExecuteUpdate(s => s.SetProperty(
+                g => g.Points,
+                g => ctx.GroupMembers
+                    .Where(m => m.GroupID == g.Id)
+                    .Sum(m => m.Points)));
         vikingRole.Group.Vikings.Remove(targetRole);
         if (!vikingRole.Group.Vikings.Any()) ctx.Groups.Remove(vikingRole.Group);
         ctx.SaveChanges();
@@ -592,7 +599,11 @@ public class GroupController : Controller {
 
         await ctx.Groups
             .Where(g => g.Id == groupMembership.GroupID)
-            .ExecuteUpdateAsync(s => s.SetProperty(g => g.Points, g => g.Points + 1));
+            .ExecuteUpdateAsync(s => s.SetProperty(
+                g => g.Points,
+                g => ctx.GroupMembers
+                    .Where(m => m.GroupID == g.Id)
+                    .Sum(m => m.Points)));
 
         await tx.CommitAsync();
         return Ok();
