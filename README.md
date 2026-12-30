@@ -110,6 +110,7 @@ Almost everything:
 - GetDefaultNameSuggestion
 - GetDetailedChildList
 - GetGameData
+- GetGameDataByGroup
 - GetGameDataByUser
 - GetGroups
 - GetGroupsByGroupType
@@ -134,6 +135,7 @@ Almost everything:
 - GetUserProfileByUserID
 - GetUserRoomItemPositions
 - GetUserUpcomingMissionState
+- InvitePlayer (without friend codes)
 - IsValidApiToken_V2
 - JoinGroup (V1 & V2) (User-given message for join request disabled, at least for now)
 - LeaveGroup
@@ -158,6 +160,7 @@ Almost everything:
 - SetRaisedPet
 - SetSelectedPet
 - SetUserRoomItemPositions
+- UpdateInvite
 - UseInventory
 
 #### Implemented enough (probably)
@@ -175,12 +178,15 @@ Almost everything:
 #### Partially implemented
 - ApplyPayout (doesn't calculate rewards properly)
 - ApplyRewards
+- GetBuddyLocation (only for members of clans)
 - GetGameDataByGame (friend tab displays all players - friend filter is not yet implemented because friend lists are not implemented)
 - GetGameDataByGameForDateRange (friend tab displays all players)
-- GetTopAchievementPointUsers (ignores type [all, buddy, hall of fame, ...] and mode [overall, monthly, weekly] properties)
+- GetTopAchievementPointUsers (only all and group types are implemented, ignores mode [overall, monthly, weekly] properties)
 - GetUserAchievements (used by Magic & Mythies)
+- GetUserMessageQueue (only clan invites)
 - GetUserRoomList (room categories are not implemented, but it's enough for SoD)
 - ProcessRewardedItems (gives gems, but doesn't give gold, gold is not yet implemented)
+- SaveMessage (only clan invites)
 - SellItems (gives gems, but doesn't give gold, gold is not yet implemented)
 - SetUserAchievementTask (returns a real reward but still use task placeholder)
 
@@ -197,6 +203,4 @@ Almost everything:
 - GetRankAttributeData (returns a static XML)
 - GetUserActivityByUserID (returns an empty array)
 - GetUserGameCurrency (return 65536 gems and 65536 coins)
-- GetUserMessageQueue (returns an emtpy array)
-- SaveMessage (doesn't do anything and returns false)
 - SendMessage (doesn't do anything and returns false)

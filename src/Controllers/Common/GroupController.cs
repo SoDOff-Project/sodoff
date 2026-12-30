@@ -232,18 +232,20 @@ public class GroupController : Controller {
     [Produces("application/xml")]
     [Route("V2/GroupWebService.asmx/JoinGroup")]
     [VikingSession]
-    public IActionResult JoinGroup(Viking viking, [FromForm] string apiKey, [FromForm] string groupJoinRequest) {
+    public async Task<IActionResult> JoinGroup(Viking viking, [FromForm] string apiKey, [FromForm] string groupJoinRequest) {
         uint gameId = ClientVersion.GetGameID(apiKey);
 
         JoinGroupRequest request = XmlUtil.DeserializeXml<JoinGroupRequest>(groupJoinRequest);
         Guid parsedGroupID = Guid.Parse(request.GroupID);
-        Model.Group? group = ctx.Groups.FirstOrDefault(g => g.GroupID == parsedGroupID);
+        Model.Group? group = await ctx.Groups.Include(g => g.Vikings).Include(g => g.JoinRequests).FirstOrDefaultAsync(g => g.GroupID == parsedGroupID);
         if (group == null) return Ok(new GroupJoinResult { Success = false, Status = JoinGroupStatus.Error });
-        if (group.Type >= GroupType.Private) {
+        List<GroupInvite> invites = await ctx.GroupInvites.Where(i => i.GroupId == group.Id && i.VikingId == viking.Id).ToListAsync();
+        // invited player can join also a private clan
+        if (group.Type >= GroupType.Private && invites.Count == 0) {
             return Ok(new GroupJoinResult { Success = false, Status = JoinGroupStatus.GroupTypeIsNotPublic });
         }
         
-        GroupMember? existing = viking.GroupMembership;
+        GroupMember? existing = await ctx.GroupMembers.Include(m => m.Group).ThenInclude(g => g.Vikings).FirstOrDefaultAsync(m => m.VikingID == viking.Id);
         if (existing != null) {
             if (existing.Group == group)
                 return Ok(new GroupJoinResult { Success = false, Status = JoinGroupStatus.UserAlreadyMemberOfTheGroup });
@@ -252,14 +254,15 @@ public class GroupController : Controller {
             if (!existing.Group.Vikings.Any()) ctx.Groups.Remove(existing.Group);
         }
         
-        if (group.Type == GroupType.MembersOnly) {
-            if (!group.JoinRequests.Any(r => r.Viking == viking))
+        // invite was sent by elder or leader, so there is no need to wait for approval
+        if (group.Type == GroupType.MembersOnly && invites.Count == 0) {
+            if (!group.JoinRequests.Any(r => r.VikingID == viking.Id))
                 group.JoinRequests.Add(new GroupJoinRequest {
                     Group = group,
                     Viking = viking,
                     Message = request.Message
                 });
-            ctx.SaveChanges();
+            await ctx.SaveChangesAsync();
             return Ok(new GroupJoinResult { Success = false, Status = JoinGroupStatus.JoinRequestPending });
         }
 
@@ -274,8 +277,93 @@ public class GroupController : Controller {
         };
         group.Vikings.Add(joinee);
         group.LastActiveTime = joinee.JoinDate;
-        ctx.SaveChanges();
+        // invite is used now, and pending join request (sent before the invite) is no longer needed
+        ctx.GroupInvites.RemoveRange(invites);
+        ctx.GroupJoinRequests.RemoveRange(group.JoinRequests.Where(r => r.VikingID == viking.Id).ToList());
+        await ctx.SaveChangesAsync();
         return Ok(new GroupJoinResult { Success = true, Status = JoinGroupStatus.Success });
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("V2/GroupWebService.asmx/InvitePlayer")]
+    [VikingSession(UseLock = true)]
+    public async Task<IActionResult> InvitePlayer(Viking viking, [FromForm] string invitePlayerRequest) {
+        InvitePlayerRequest request = XmlUtil.DeserializeXml<InvitePlayerRequest>(invitePlayerRequest);
+        string[] inviteeIDs = request.InviteeIDs?.Distinct().ToArray() ?? [];
+
+        GroupMember? inviter = await ctx.GroupMembers.Include(m => m.Group).FirstOrDefaultAsync(m => m.VikingID == viking.Id);
+        InvitePlayerStatus inviterStatus = InvitePlayerStatus.Success;
+        if (inviter == null || inviter.Group.GroupID.ToString() != request.GroupID)
+            inviterStatus = InvitePlayerStatus.InviterNotMemberOfTheGroup;
+        else if (inviter.UserRole < UserRole.Elder)
+            inviterStatus = InvitePlayerStatus.InviterHasNoPermission;
+        else if (inviteeIDs.Length == 0)
+            inviterStatus = InvitePlayerStatus.InviteeListIsEmpty;
+
+        // client reads only InviteeStatus and expects an entry for each invitee, also when inviting is not allowed
+        List<InvitePlayerPlayerResult> results = new();
+        foreach (string inviteeID in inviteeIDs) {
+            results.Add(new InvitePlayerPlayerResult {
+                InviteeID = inviteeID,
+                Status = inviterStatus != InvitePlayerStatus.Success ? inviterStatus
+                    : request.InviteByBuddyCode ? InvitePlayerStatus.InvalidBuddyCode // TODO: friend codes are not implemented
+                    : await Invite(viking, inviter!.Group, inviteeID)
+            });
+        }
+
+        return Ok(new InvitePlayerResult {
+            Success = results.Any(r => r.Status == InvitePlayerStatus.Success),
+            InviterStatus = inviterStatus,
+            InviteeStatus = results.ToArray()
+        });
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
+    [Route("V2/GroupWebService.asmx/UpdateInvite")] // used to reject invite, accepting is done by JoinGroup
+    [VikingSession]
+    public async Task<IActionResult> UpdateInvite(Viking viking, [FromForm] string updateInviteRequest) {
+        UpdateInviteRequest request = XmlUtil.DeserializeXml<UpdateInviteRequest>(updateInviteRequest);
+        if (request.StatusID != GroupJoinRequestStatus.Rejected)
+            return Ok(new UpdateInviteResult { Success = false, Status = UpdateInviteStatus.InvalidInviteStatus });
+        if (!Guid.TryParse(request.GroupID, out Guid groupID))
+            return Ok(new UpdateInviteResult { Success = false, Status = UpdateInviteStatus.InviteNotFound });
+
+        List<GroupInvite> invites = await ctx.GroupInvites.Where(i => i.Group.GroupID == groupID && i.VikingId == viking.Id).ToListAsync();
+        if (invites.Count == 0)
+            return Ok(new UpdateInviteResult { Success = false, Status = UpdateInviteStatus.InviteNotFound });
+
+        ctx.GroupInvites.RemoveRange(invites);
+        await ctx.SaveChangesAsync();
+        return Ok(new UpdateInviteResult { Success = true, Status = UpdateInviteStatus.Success });
+    }
+
+    // checks and saves invite for a single player, client gets separate status for each of them
+    private async Task<InvitePlayerStatus> Invite(Viking viking, Model.Group group, string inviteeID) {
+        if (!Guid.TryParse(inviteeID, out Guid inviteeUid) || inviteeUid == viking.Uid)
+            return InvitePlayerStatus.Error;
+        int? inviteeId = await ctx.Vikings.Where(v => v.Uid == inviteeUid).Select(v => (int?)v.Id).FirstOrDefaultAsync();
+        if (inviteeId == null)
+            return InvitePlayerStatus.Error;
+        if (await ctx.GroupMembers.AnyAsync(m => m.VikingID == inviteeId && m.GroupID == group.Id))
+            return InvitePlayerStatus.InviteeAlreadyMemberOfTheGroup;
+
+        List<GroupInvite> previous = await ctx.GroupInvites.Where(i => i.GroupId == group.Id && i.VikingId == inviteeId).ToListAsync();
+        // only one active invite from the same clan
+        if (previous.Any(i => !i.IsDeleted))
+            return InvitePlayerStatus.InviteAlreadySent;
+        ctx.GroupInvites.RemoveRange(previous);
+        ctx.GroupInvites.Add(new GroupInvite {
+            VikingId = inviteeId.Value,
+            GroupId = group.Id,
+            FromVikingId = viking.Id,
+            CreateDate = DateTime.UtcNow
+        });
+        await ctx.SaveChangesAsync();
+        // client does not check for new messages by itself, without this invite would be visible after next login
+        MMOEvents.SendQueueChanged(inviteeId.Value);
+        return InvitePlayerStatus.Success;
     }
 
     [HttpPost]
@@ -556,7 +644,7 @@ public class GroupController : Controller {
             UserID = v.Viking.Uid.ToString(),
             JoinDate = v.JoinDate,
             RoleID = (int) v.UserRole,
-            Online = false, // There's no way to check this.
+            Online = OnlinePlayers.IsOnline(v.Viking.Id), // sent a request recently
             Rank = 0,
             GroupID = group.GroupID.ToString(),
             Points = group.Points

@@ -4,6 +4,7 @@ using sodoff.Configuration;
 using sodoff.Middleware;
 using sodoff.Model;
 using sodoff.Services;
+using sodoff.Util;
 using sodoff.Utils;
 using System.Xml;
 using System.Net;
@@ -55,7 +56,9 @@ var app = builder.Build();
 
 using var scope = app.Services.CreateScope();
 
-scope.ServiceProvider.GetRequiredService<DBContext>().Database.EnsureCreated();
+DBContext dbContext = scope.ServiceProvider.GetRequiredService<DBContext>();
+if (!dbContext.Database.EnsureCreated())
+    MissingTables.Create(dbContext); // database created by an older version
 
 // Configure the HTTP request pipeline.
 

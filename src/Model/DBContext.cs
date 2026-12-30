@@ -32,6 +32,8 @@ public class DBContext : DbContext {
     public DbSet<Group> Groups { get; set; } = null!;
     public DbSet<GroupMember> GroupMembers { get; set; } = null!;
     public DbSet<GroupJoinRequest> GroupJoinRequests { get; set; } = null!;
+    public DbSet<GroupInvite> GroupInvites { get; set; } = null!;
+    public DbSet<GroupAchievementTaskState> GroupAchievementTaskStates { get; set; } = null!;
     public DbSet<Rating> Ratings { get; set; } = null!;
     public DbSet<RatingRank> RatingRanks { get; set; } = null!;
     public DbSet<UserMissionData> UserMissionData { get; set; } = null!;
@@ -321,6 +323,26 @@ public class DBContext : DbContext {
             .WithOne(r => r.Group);
         builder.Entity<GroupJoinRequest>().HasOne(r => r.Group)
             .WithMany(g => g.JoinRequests);
+
+        // invites are removed together with the clan, the invited player or the player who sent it
+        builder.Entity<GroupInvite>().HasOne(i => i.Group)
+            .WithMany(g => g.Invites)
+            .HasForeignKey(i => i.GroupId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<GroupInvite>().HasOne(i => i.Viking)
+            .WithMany()
+            .HasForeignKey(i => i.VikingId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<GroupInvite>().HasOne(i => i.FromViking)
+            .WithMany()
+            .HasForeignKey(i => i.FromVikingId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // achievements progress is removed together with the clan
+        builder.Entity<GroupAchievementTaskState>().HasOne(s => s.Group)
+            .WithMany(g => g.AchievementTaskStates)
+            .HasForeignKey(s => s.GroupId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         // Rating
         builder.Entity<Rating>().HasOne(r => r.Viking)

@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using sodoff.Model;
 using sodoff.Schema;
@@ -37,7 +38,11 @@ public class GameDataService {
         return true;
     }
     
-    List<GameDataResponse> GameDataResponseToList(IQueryable<Model.GameData> originalQuery, string key, int count, bool AscendingOrder, string apiKey) {
+    List<GameDataResponse> GameDataResponseToList(IQueryable<Model.GameData> originalQuery, string key, int count, bool AscendingOrder, string apiKey) =>
+        GetGameDataResponse(originalQuery, key, count, AscendingOrder, apiKey).ToList();
+
+    // separated from GameDataResponseToList to allow running the query also with ToListAsync
+    IQueryable<GameDataResponse> GetGameDataResponse(IQueryable<Model.GameData> originalQuery, string key, int count, bool AscendingOrder, string apiKey) {
         var query = originalQuery.SelectMany(e => e.GameDataPairs)
             .Where(x => x.Name == key);
         
@@ -51,11 +56,11 @@ public class GameDataService {
             // use DisplayName instead of Name
             return query.Select(e => new GameDataResponse(
                 XmlUtil.DeserializeXml<AvatarData>(e.GameData.Viking.AvatarSerialized).DisplayName, e.GameData.Viking.Uid, e.GameData.DatePlayed, e.GameData.Win, e.GameData.Loss, e.Value)
-            ).Take(count).ToList();
+            ).Take(count);
         else
             return query.Select(e => new GameDataResponse(
                 e.GameData.Viking.Name, e.GameData.Viking.Uid, e.GameData.DatePlayed, e.GameData.Win, e.GameData.Loss, e.Value)
-            ).Take(count).ToList();
+            ).Take(count);
     }
 
     public GameDataSummary GetGameData(Viking viking, int gameId, bool isMultiplayer, int difficulty, int gameLevel, string key, int count, bool AscendingOrder, bool buddyFilter, string apiKey, DateTime? startDate = null, DateTime? endDate = null) {
@@ -71,6 +76,16 @@ public class GameDataService {
         return GetSummaryFromResponse(viking, isMultiplayer, difficulty, gameLevel, key, selectedData);
     }
     
+    // ByGroup for clan tab
+    public async Task<GameDataSummary> GetGameDataByGroup(Viking viking, Guid groupID, int gameId, bool isMultiplayer, int difficulty, int gameLevel, string key, int count, bool AscendingOrder, string apiKey) {
+        IQueryable<Model.GameData> query = ctx.GameData.Where(x => x.GameId == gameId && x.IsMultiplayer == false && x.Difficulty == difficulty && x.GameLevel == gameLevel &&
+            x.Viking.GroupMembership != null && x.Viking.GroupMembership.Group.GroupID == groupID);
+
+        List<GameDataResponse> selectedData = await GetGameDataResponse(query, key, count, AscendingOrder, apiKey).ToListAsync();
+
+        return GetSummaryFromResponse(viking, isMultiplayer, difficulty, gameLevel, key, selectedData);
+    }
+
     // ByUser for JumpStart's My Scores
     public GameDataSummary GetGameDataByUser(Viking viking, int gameId, bool isMultiplayer, int difficulty, int gameLevel, string key, int count, bool AscendingOrder, string apiKey) {
         IQueryable<Model.GameData> query = ctx.GameData.Where(x => x.GameId == gameId && x.IsMultiplayer == false && x.Difficulty == difficulty && x.GameLevel == gameLevel && x.VikingId == viking.Id);

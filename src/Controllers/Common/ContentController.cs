@@ -2094,6 +2094,15 @@ public class ContentController : Controller {
         
     [HttpPost]
     [Produces("application/xml")]
+    [Route("ContentWebService.asmx/GetGameDataByGroup")] // clan tab of the score boards
+    [VikingSession]
+    // groupID is sent by client, it is the clan of the player
+    public async Task<IActionResult> GetGameDataByGroup(Viking viking, [FromForm] Guid groupID, [FromForm] int gameId, [FromForm] bool isMultiplayer, [FromForm] int difficulty, [FromForm] int gameLevel, [FromForm] string key, [FromForm] int count, [FromForm] bool AscendingOrder, [FromForm] string apiKey) {
+        return Ok(await gameDataService.GetGameDataByGroup(viking, groupID, gameId, isMultiplayer, difficulty, gameLevel, key, count, AscendingOrder, apiKey));
+    }
+
+    [HttpPost]
+    [Produces("application/xml")]
     [Route("ContentWebService.asmx/GetGameDataByUser")] // used in My Scores
     [VikingSession(UseLock = true)]
     public IActionResult GetGameDataByUser(Viking viking, [FromForm] int gameId, bool isMultiplayer, int difficulty, int gameLevel, string key, int count, bool AscendingOrder, string apiKey) {

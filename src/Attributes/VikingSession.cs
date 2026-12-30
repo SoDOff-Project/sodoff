@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using sodoff.Model;
+using sodoff.Util;
 
 namespace sodoff.Attributes;
 
@@ -47,6 +48,9 @@ public class VikingSession : Attribute, IAsyncActionFilter {
                 context.Result = new UnauthorizedObjectResult("Unauthorized") { StatusCode = 403 };
                 return;
             }
+            // every request with viking session counts as activity, used to show who is online in clan member list
+            if (s.VikingId != null)
+                OnlinePlayers.Seen(s.VikingId.Value);
             context.ActionArguments["user"] = s.User;
             context.ActionArguments["viking"] = s.Viking;
             await next();
@@ -59,6 +63,10 @@ public class VikingSession : Attribute, IAsyncActionFilter {
             context.Result = new UnauthorizedObjectResult("Unauthorized") { StatusCode = 403 };
             return;
         }
+
+        // same as above, for requests using lock
+        if (vikingId != null)
+            OnlinePlayers.Seen(vikingId.Value);
 
         // NOTE: we need to reload session.User / session.Viking after waiting on the semaphore,
         //       because the threads we are waiting on may have modified it

@@ -32,4 +32,8 @@ public class Group {
     public virtual ICollection<GroupMember> Vikings { get; set; } = null!;
 
     public virtual ICollection<GroupJoinRequest> JoinRequests { get; set; } = null!;
+
+    public virtual ICollection<GroupInvite> Invites { get; set; } = null!;
+
+    public virtual ICollection<GroupAchievementTaskState> AchievementTaskStates { get; set; } = null!;
 }

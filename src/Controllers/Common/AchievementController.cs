@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using sodoff.Attributes;
 using sodoff.Model;
 using sodoff.Schema;
@@ -180,16 +181,21 @@ public class AchievementController : Controller {
     [Route("V2/AchievementWebService.asmx/SetUserAchievementTask")]
     [DecryptRequest("achievementTaskSetRequest")]
     [VikingSession(UseLock=true)]
-    public IActionResult SetUserAchievementTask(Viking viking, [FromForm] string apiKey) {
+    public async Task<IActionResult> SetUserAchievementTask(Viking viking, [FromForm] string apiKey) {
         AchievementTaskSetRequest request = XmlUtil.DeserializeXml<AchievementTaskSetRequest>(Request.Form["achievementTaskSetRequest"]);
 
         var response = new List<AchievementTaskSetResponse>();
         foreach (var task in request.AchievementTaskSet) {
-            response.Add(
-                achievementService.ApplyAchievementRewardsByTask(viking, task.TaskID, ClientVersion.GetVersion(apiKey))
+            // owner of the task can be a clan
+            // Without this check progress of the clan would be credited to the player who sent the request.
+            Model.Group? group = Guid.TryParse(task.OwnerID, out Guid ownerID) && ownerID != viking.Uid
+                ? await ctx.Groups.FirstOrDefaultAsync(g => g.GroupID == ownerID) : null;
+            response.Add(group != null
+                ? await achievementService.ApplyGroupAchievementTask(viking, group, task, ClientVersion.GetVersion(apiKey))
+                : achievementService.ApplyAchievementRewardsByTask(viking, task.TaskID, ClientVersion.GetVersion(apiKey))
             );
         }
-        ctx.SaveChanges();
+        await ctx.SaveChangesAsync();
 
         return Ok(new ArrayOfAchievementTaskSetResponse { AchievementTaskSetResponse = response.ToArray() });
     }
@@ -209,12 +215,12 @@ public class AchievementController : Controller {
     [Produces("application/xml")]
     [Route("AchievementWebService.asmx/GetUserAchievementTask")]
     // [VikingSession]
-    public IActionResult GetUserAchievementTask([FromForm] string userId, [FromForm] string apiKey) {
-        Viking? viking = ctx.Vikings.FirstOrDefault(e => e.Uid == Guid.Parse(userId));
-        if (viking is null)
+    public async Task<IActionResult> GetUserAchievementTask([FromForm] string userId, [FromForm] string apiKey) {
+        // NOTE: used also for clans, with clan id as userId
+        if (!Guid.TryParse(userId, out Guid ownerID))
             return Ok(new ArrayOfUserAchievementTask());
         return Ok(new ArrayOfUserAchievementTask {
-            UserAchievementTask = achievementService.GetUserAchievementTask(viking, ClientVersion.GetVersion(apiKey))
+            UserAchievementTask = await achievementService.GetAchievementTasks(ownerID, ClientVersion.GetVersion(apiKey))
         });
     }
 
@@ -260,9 +266,9 @@ public class AchievementController : Controller {
     [Produces("application/xml")]
     [Route("V2/AchievementWebService.asmx/GetTopAchievementPointUsers")]
     [VikingSession]
-    public IActionResult GetTopAchievementPointUsers(string request) {
+    public async Task<IActionResult> GetTopAchievementPointUsers(Viking viking, string request) {
         UserAchievementInfoRequest infoRequest = XmlUtil.DeserializeXml<UserAchievementInfoRequest>(request);
-        return Ok(achievementService.GetTopAchievementUsers(infoRequest));
+        return Ok(await achievementService.GetTopAchievementUsers(infoRequest, viking));
     }
 
     [HttpPost]

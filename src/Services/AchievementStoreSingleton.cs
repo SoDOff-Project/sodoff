@@ -79,6 +79,10 @@ namespace sodoff.Services {
             return new ReadOnlyDictionary<int, int>(new Dictionary<int, int>());
         }
 
+        // only achievements for clans give trophies
+        public bool IsGroupAchievementTask(int taskID, uint gameVersion) =>
+            GetAllAchievementTaskInfo(taskID, gameVersion)?.Any(x => x.Rewards != null && x.Rewards.Any(r => r.PointTypeID == AchievementPointTypes.Trophies)) ?? false;
+
         public List<AchievementTaskInfo>? GetAllAchievementTaskInfo(int taskID, uint gameVersion) {
             gameVersion = ClientVersion.GetGameID(gameVersion);
             if (achievementsTasks.ContainsKey(gameVersion) && achievementsTasks[gameVersion].achievementsRewardByTask.ContainsKey(taskID)) {
