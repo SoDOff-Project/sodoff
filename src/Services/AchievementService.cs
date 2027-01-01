@@ -210,9 +210,12 @@ namespace sodoff.Services {
         }
 
         public UserAchievementInfoResponse GetTopAchievementUsers(UserAchievementInfoRequest request) {
-            // TODO: Type and mode are currently ignored
+            // TODO: Only Group type is supported, other types behave like All. Mode is ignored.
             List<UserAchievementInfo> achievementInfo = new();
-            var topAchievers = ctx.AchievementPoints.Where(x => x.Type == request.PointTypeID)
+            var points = ctx.AchievementPoints.Where(x => x.Type == request.PointTypeID);
+            if (request.Type == RequestType.Group)
+                points = points.Where(x => x.Viking.GroupMembership!.GroupID == ctx.GroupMembers.Where(m => m.Viking.Uid == request.UserID).Select(m => m.GroupID).FirstOrDefault());
+            var topAchievers = points
                 .Select(e => new { e.Viking.Uid, e.Viking.Name, e.Value })
                 .OrderByDescending(e => e.Value)
                 .Skip((request.Page - 1) * request.Quantity)
